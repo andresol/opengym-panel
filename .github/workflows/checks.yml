@@ -45,7 +45,7 @@ jobs:
           --entrypoint python3
           -e ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT=2
           -v "$PWD:/config" -w /config
-          ghcr.io/esphome/esphome:2026.10.0
+          ghcr.io/esphome/esphome:2026.11.2
           tools/build_firmware.py --synthetic --language ${{ matrix.language }}
       - uses: actions/upload-artifact@v4
         with:

@@ -3,11 +3,11 @@
 esphome:
   name: ${panel_name}
   friendly_name: ${panel_friendly_name}
-  min_version: 2026.10.0
+  min_version: 2026.11.2
   compile_process_limit: 2
   project:
     name: sollie.opengym-panel
-    version: 1.1.34-community.1
+    version: 1.1.35-community.1
   on_boot:
     priority: -100
     then:

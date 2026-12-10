@@ -1,3 +1,7 @@
+## 1.1.35-community.1 — ESPHome 2026.11.2
+
+Rebuild the native V3 firmware with ESPHome 2026.11.2. Keep the existing ESP-IDF 5.5.5 hardware configuration and training behaviour.
+
 # Changelog
 
 ## 1.1.34-community.1 — Consistent exercise animation size

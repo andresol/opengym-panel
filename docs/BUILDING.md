@@ -10,7 +10,7 @@ preserved for provenance; the panel's supported runner is `tools/check.py`.
 
 ## Firmware
 
-Use ESPHome **2026.10.0**, pinned in `requirements-firmware.txt`. It downloads the
+Use ESPHome **2026.11.2**, pinned in `requirements-firmware.txt`. It downloads the
 pinned ESP-IDF framework/toolchain on the first build; budget several GB of free
 disk space. Builds use at most two compiler processes. A build host with at least
 4 GB RAM is recommended. The public CI workflow uses the versioned official

@@ -31,8 +31,8 @@ if __name__ == "__main__":
                         help="Language for the isolated synthetic build; real builds use their installation config")
     args = parser.parse_args()
     version = subprocess.check_output(["esphome", "version"], text=True).strip()
-    if version != "Version: 2026.10.0":
-        raise SystemExit("Use ESPHome 2026.10.0 from requirements-firmware.txt")
+    if version != "Version: 2026.11.2":
+        raise SystemExit("Use ESPHome 2026.11.2 from requirements-firmware.txt")
     if not args.synthetic:
         if args.language is not None:
             raise SystemExit("Real builds use locale.language in the installation wrapper, not --language")
@@ -77,7 +77,7 @@ if __name__ == "__main__":
             outputs.append(target)
         metadata = destination / "compile.json"
         metadata.write_text(json.dumps({"synthetic": True, "installation_ready": False,
-            "esphome": "2026.10.0", "language": args.language,
+            "esphome": "2026.11.2", "language": args.language,
             "project_version": json.loads((ROOT / "package.json").read_text())["version"],
             "physical_verification": False, "ota_performed": False}, indent=2) + "\n")
         outputs.append(metadata)
