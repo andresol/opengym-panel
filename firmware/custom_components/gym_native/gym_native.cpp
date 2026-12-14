@@ -515,8 +515,10 @@ bool GymNative::accept_plan(const std::string &body) {
       selection = text(root["routineSelection"], 24);
       if (selection != wanted_routine_) return false;
       if (!root["routineChoices"].isNull()) {
-        if (!root["routineChoices"].is<JsonArray>() || root["routineChoices"].as<JsonArray>().size() > 32) return false;
-        for (JsonObject item : root["routineChoices"].as<JsonArray>()) {
+        if (!root["routineChoices"].is<JsonArray>()) return false;
+        auto routine_choices = root["routineChoices"].as<JsonArray>();
+        if (routine_choices.size() > 32) return false;
+        for (JsonObject item : routine_choices) {
           RoutineChoice choice{text(item["key"], 24), text(item["name"], 640)};
           if (choice.key.size() != 24 || choice.name.empty()) return false;
           for (char c : choice.key) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
@@ -641,6 +643,7 @@ bool GymNative::accept_plan(const std::string &body) {
 }
 
 void GymNative::update_status(const char *value, bool error) {
+  session_dirty_ = true;
   if (valid_ && connection_lost_ && (!value[0] || !error)) {
     value = OFFLINE_STATUS;
     error = true;
@@ -740,6 +743,7 @@ void GymNative::request_media() {
   // Keep the same exercise visible while its animation is being fetched. Never
   // retain an illustration belonging to a different exercise/profile.
   if (exercises_.empty() || displayed_exercise_ != exercises_[selected_].image) hide_media();
+  if (!media_bytes_) hidden(media_hit_area_, true);
   media_loading_ = !route.empty() && route != displayed_route_;
   lock_request(); wanted_media_ = route;
   wanted_prefetch_ = valid_ && !exercises_.empty() ? (playing_ ? exercises_[selected_].image : exercises_[selected_].animation) : "";
@@ -796,7 +800,13 @@ void GymNative::show_frame(unsigned frame) {
 }
 
 void GymNative::toggle_animation() {
-  if (!valid_ || exercises_.empty() || exercises_[selected_].animation.empty()) return;
+  if (!valid_ || exercises_.empty()) return;
+  if (!media_bytes_ && !media_loading_ && !exercises_[selected_].image.empty()) {
+    hidden(media_hit_area_, true);
+    request_media();
+    return;
+  }
+  if (exercises_[selected_].animation.empty()) return;
   playing_ = !playing_; request_media();
 }
 
@@ -816,7 +826,12 @@ void GymNative::reset_timer() {
 }
 
 void GymNative::render_timer() {
+  if (display_asleep_) return;
   const auto remaining = timer_.remaining(millis());
+  if (shown_rest_ == remaining && shown_running_ == timer_.running) return;
+  shown_rest_ = remaining;
+  shown_running_ = timer_.running;
+  ++timer_passes_;
   char buffer[16];
   snprintf(buffer, sizeof(buffer), "%02u:%02u", unsigned(remaining / 60), unsigned(remaining % 60));
   set_text(timer_label_, buffer);
@@ -1006,7 +1021,12 @@ void GymNative::render_exercise() {
 
 void GymNative::loop() {
   if (!bound_) return;
+  const uint32_t now_ms = millis();
+  if (previous_loop_ms_ && !display_asleep_)
+    longest_loop_gap_ms_ = std::max(longest_loop_gap_ms_, now_ms - previous_loop_ms_);
+  previous_loop_ms_ = now_ms;
   apply_display();
+  media_paused_ = display_asleep_;
   update_admin_snapshot();
   if (xSemaphoreTake(mutex_, 0) == pdTRUE) {
     const int kind = pending_kind_;
@@ -1059,21 +1079,28 @@ void GymNative::loop() {
   lock_request();
   const bool media_ready = pending_media_ready_;
   auto binary = media_ready ? std::move(pending_binary_) : SharedMedia{};
-  const auto route = pending_media_route_;
-  const auto media_context = pending_media_context_, generation = pending_media_generation_;
+  auto route = media_ready ? std::move(pending_media_route_) : std::string{};
+  const auto media_context = pending_media_context_;
+  const auto generation = pending_media_generation_;
   if (media_ready) pending_media_ready_ = false;
   unlock_request();
   if (media_ready && media_context == context_.load() && generation == media_generation_.load()) {
     if (!accept_media(std::move(binary), route)) {
       media_loading_ = false;
       if (playing_) { playing_ = false; request_media(); }
-      else if (!media_bytes_) set_text(media_empty_, ui_.tr("Illustrasjonen er utilgjengelig", "Illustration unavailable"));
+      else if (!media_bytes_) {
+        set_text(media_empty_, ui_.tr("Illustrasjon mangler · Prøv igjen", "No illustration · Tap to retry"));
+        lv_obj_set_size(media_hit_area_, 512, 360);
+        lv_obj_center(media_hit_area_);
+        hidden(media_hit_area_, false);
+        lv_obj_move_foreground(media_hit_area_);
+      }
     }
   }
-  media_paused_ = display_asleep_;
   check_connection();
   if (millis() - last_tick_ >= 200) {
-    timer_.tick(millis()); render_timer(); render_session(); last_tick_ = millis();
+    last_tick_ = millis();
+    refresh_clocks(last_tick_);
   }
   if (playing_ && !display_asleep_ && media_frames_ > 1 && millis() - last_frame_ >= media_delay_) {
     frame_ = (frame_ + 1) % media_frames_; show_frame(frame_); last_frame_ = millis();
@@ -1123,6 +1150,12 @@ std::string GymNative::diagnostics() const {
     root["dataAgeMs"] = valid_ ? millis() - last_success_ : 0;
     root["heap"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     root["psram"] = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    root["largestInternalBlock"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    root["largestPsramBlock"] = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    root["loopGapMaxMs"] = longest_loop_gap_ms_;
+    root["layoutPasses"] = layout_passes_;
+    root["timerPasses"] = timer_passes_;
+    root["elapsedPasses"] = elapsed_passes_;
     root["mediaBytes"] = media_bytes_ ? media_bytes_->size() : 0;
     root["cacheBytes"] = cache_bytes_.load();
     root["cacheHits"] = cache_hits_.load();

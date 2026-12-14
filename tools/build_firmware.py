@@ -55,8 +55,10 @@ if __name__ == "__main__":
         entry = "firmware/language-check.local.yaml"
         (scratch / entry).write_text("packages:\n  production: !include opengym-v3.yaml\n"
                                      "substitutions:\n  panel_language: " + args.language + "\n")
-        env = {**os.environ, "ESPHOME_BUILD_PATH": str(scratch / "build"),
-               "ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT": "2"}
+        env = os.environ.copy()
+        env["ESPHOME_BUILD_PATH"] = str(scratch / "build")
+        # Respect a smaller compiler budget on shared build machines.
+        env.setdefault("ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT", "2")
         # Config output can contain secrets in a real build, so CI uses synthetic values only.
         subprocess.run(["esphome", "config", entry], cwd=scratch, env=env, check=True)
         if args.config_only:

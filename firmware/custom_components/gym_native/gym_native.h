@@ -124,6 +124,15 @@ class GymNative : public Component, public AsyncWebHandler {
   void render_timer();
   void update_status(const char *text, bool error = false);
   void render_session();
+  void render_elapsed(bool force);
+  void refresh_clocks(uint32_t now);
+  int layout_width_ = -1;
+  bool layout_active_ = false;
+  bool last_fresh_ = false, session_dirty_ = true;
+  uint32_t shown_elapsed_ = UINT32_MAX, shown_rest_ = UINT32_MAX;
+  bool shown_running_ = false;
+  uint32_t layout_passes_ = 0, timer_passes_ = 0, elapsed_passes_ = 0;
+  uint32_t longest_loop_gap_ms_ = 0, previous_loop_ms_ = 0;
   void render_muscles();
   void show_muscles();
   void apply_set_feedback();

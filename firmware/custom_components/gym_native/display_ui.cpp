@@ -62,7 +62,12 @@ void GymNative::apply_display() {
   const bool waking = display_asleep_ && !sleep;
   display_asleep_ = sleep;
   applying_display_ = false;
-  if (waking) { render_timer(); render_session(); last_frame_ = millis(); }
+  if (waking) {
+    timer_.tick(millis());
+    render_timer();
+    render_session();
+    last_frame_ = millis();
+  }
 }
 
 void GymNative::update_admin_snapshot() {
@@ -102,11 +107,21 @@ void GymNative::update_admin_snapshot() {
     root["connectionLosses"] = connection_losses_;
     root["connectionRecoveries"] = connection_recoveries_;
     root["sessionActive"] = !session_id_.empty();
+    root["largestInternalBlock"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    root["largestPsramBlock"] = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    root["loopGapMaxMs"] = longest_loop_gap_ms_;
+    root["layoutPasses"] = layout_passes_;
+    root["timerPasses"] = timer_passes_;
+    root["elapsedPasses"] = elapsed_passes_;
     root["heapFree"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     root["psramFree"] = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   });
   if (body.size() > 4096) return;
-  lock_request(); admin_snapshot_ = body; unlock_request();
+  lock_request();
+  // ESPHome returns a SerializationBuffer, not an owned std::string.
+  // Copy once into reusable storage while the HTTP reader is excluded.
+  admin_snapshot_.assign(body.data(), body.size());
+  unlock_request();
 }
 
 bool GymNative::canHandle(AsyncWebServerRequest *request) const {

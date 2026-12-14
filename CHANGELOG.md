@@ -1,3 +1,9 @@
+## 1.1.36-community.1 — display and media reliability
+
+- Retry failed still illustrations after 2, 5 and 15 seconds. Tap to retry after that.
+- Keep rest deadlines while asleep. Avoid repeated control layout and unchanged clock writes.
+- Show aggregate performance counters in local diagnostics. No workout command retries.
+
 # Changelog
 
 ## Session companion 1.2.2 — choose a planned workout

@@ -20,36 +20,47 @@ void enabled(lv_obj_t *object, bool value) {
 
 void GymNative::render_session() {
   if (!bound_) return;
+  if (display_asleep_) {
+    session_dirty_ = true;
+    return;
+  }
   const bool active = !session_id_.empty();
   const bool has_status = lv_label_get_text(status_label_)[0] != '\0';
-  // Anchor both control rows to the drawn image, not its wider invisible stage.
-  // Each outer edge extends 20 px beyond the image; paired actions keep 24 px air.
-  const int image_left = lv_obj_get_style_x(media_stage_, LV_PART_MAIN) +
-      (lv_obj_get_style_width(media_stage_, LV_PART_MAIN) - image_display_width_) / 2;
-  const int left = image_left - 20;
-  const int span = image_display_width_ + 40;
-  const int first_width = (span - 24) / 2;
-  const int second_left = left + first_width + 24;
-  const int second_width = span - 24 - first_width;
-  const int action_width = active ? first_width : span;
-  lv_obj_set_x(session_button_, left);
-  lv_obj_set_width(session_button_, action_width);
-  lv_obj_set_width(session_text_, action_width - 16);
-  lv_obj_center(session_text_);
-  const auto resize_second = [&](lv_obj_t *button) {
-    lv_obj_set_x(button, second_left);
-    lv_obj_set_width(button, second_width);
-    auto *text = lv_obj_get_child(button, 0);
-    lv_obj_set_width(text, second_width - 16);
-    lv_obj_center(text);
-  };
-  resize_second(set_button_);
-  resize_second(controls_[1]);
-  lv_obj_set_x(controls_[0], left);
-  lv_obj_set_width(controls_[0], first_width);
-  auto *previous_text = lv_obj_get_child(controls_[0], 0);
-  lv_obj_set_width(previous_text, first_width - 16);
-  lv_obj_center(previous_text);
+  session_dirty_ = false;
+  last_fresh_ = plan_fresh();
+  if (layout_width_ != image_display_width_ || layout_active_ != active) {
+    layout_width_ = image_display_width_;
+    layout_active_ = active;
+    ++layout_passes_;
+    // Anchor both control rows to the drawn image, not its wider invisible stage.
+    // Each outer edge extends 20 px beyond the image; paired actions keep 24 px air.
+    const int image_left = lv_obj_get_style_x(media_stage_, LV_PART_MAIN) +
+        (lv_obj_get_style_width(media_stage_, LV_PART_MAIN) - image_display_width_) / 2;
+    const int left = image_left - 20;
+    const int span = image_display_width_ + 40;
+    const int first_width = (span - 24) / 2;
+    const int second_left = left + first_width + 24;
+    const int second_width = span - 24 - first_width;
+    const int action_width = active ? first_width : span;
+    lv_obj_set_x(session_button_, left);
+    lv_obj_set_width(session_button_, action_width);
+    lv_obj_set_width(session_text_, action_width - 16);
+    lv_obj_center(session_text_);
+    const auto resize_second = [&](lv_obj_t *button) {
+      lv_obj_set_x(button, second_left);
+      lv_obj_set_width(button, second_width);
+      auto *text = lv_obj_get_child(button, 0);
+      lv_obj_set_width(text, second_width - 16);
+      lv_obj_center(text);
+    };
+    resize_second(set_button_);
+    resize_second(controls_[1]);
+    lv_obj_set_x(controls_[0], left);
+    lv_obj_set_width(controls_[0], first_width);
+    auto *previous_text = lv_obj_get_child(controls_[0], 0);
+    lv_obj_set_width(previous_text, first_width - 16);
+    lv_obj_center(previous_text);
+  }
   visible(brand_label_, !has_status);
   visible(date_label_, !active && !has_status);
   visible(session_label_, active && !has_status);
@@ -73,15 +84,40 @@ void GymNative::render_session() {
   if (active && !exercises_.empty()) caption(position_label_, ui_.tr("ØVELSE ", "EXERCISE ") + std::to_string(selected_ + 1) +
       ui_.tr(" AV ", " OF ") + std::to_string(exercises_.size()) + " · " + progress.next_caption(ui_));
   for (auto *day : days_) enabled(day, !active && !command_busy_);
-  std::string summary;
-  if (active && valid_) {
-    const unsigned seconds = static_cast<unsigned>(std::min(31536000.0, session_elapsed_ + (millis() - elapsed_received_) / 1000.0));
-    char time[24]; snprintf(time, sizeof(time), "%02u:%02u", seconds / 60, seconds % 60);
-    summary = std::string(time) + " · " + std::to_string(session_done_) + "/" +
-        std::to_string(session_total_) + ui_.tr(" sett", " sets");
-    if (session_phase_ == "saving") summary = paired_ ? ui_.tr("Lagrer i OpenGym …", "Saving to OpenGym …") : ui_.tr("Lagring venter på tilkobling", "Waiting to reconnect before saving");
+  render_elapsed(true);
+}
+
+void GymNative::render_elapsed(bool force) {
+  if (!valid_ || session_id_.empty()) {
+    if (force) caption(session_label_, "");
+    return;
   }
+  if (session_phase_ == "saving") {
+    if (force)
+      caption(session_label_, paired_ ? ui_.tr("Lagrer i OpenGym …", "Saving to OpenGym …")
+                                     : ui_.tr("Lagring venter på tilkobling", "Waiting to reconnect before saving"));
+    return;
+  }
+  const auto seconds = static_cast<uint32_t>(
+      std::min(31536000.0, session_elapsed_ + (millis() - elapsed_received_) / 1000.0));
+  if (!force && seconds == shown_elapsed_) return;
+  ++elapsed_passes_;
+  shown_elapsed_ = seconds;
+  char summary[80];
+  snprintf(summary, sizeof(summary), "%02u:%02u · %u/%u%s",
+           unsigned(seconds / 60), unsigned(seconds % 60), unsigned(session_done_),
+           unsigned(session_total_), ui_.tr(" sett", " sets"));
   caption(session_label_, summary);
+}
+
+void GymNative::refresh_clocks(uint32_t now) {
+  timer_.tick(now);
+  if (display_asleep_) return;
+  render_timer();
+  if (session_dirty_ || last_fresh_ != plan_fresh())
+    render_session();
+  else
+    render_elapsed(false);
 }
 
 void GymNative::session_action() {

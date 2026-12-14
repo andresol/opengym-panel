@@ -105,6 +105,47 @@ void run(const std::function<void()> &f) { try { f(); } catch (const Stop &) {} 
 '''
         tests = r'''
 int main() {
+  // Real worker, simulated time. Check both retry bounds and rollover.
+  for (int succeeds_on : {2, 4, 5}) {
+    GymNative g;
+    g.wanted_media_ = "/packed/still/one";
+    const uint32_t start = 0xfffffc00u;
+    clock_ms = start;
+    std::vector<uint32_t> calls;
+    g.io = [&](const std::string &, MediaBuffer *data) {
+      calls.push_back(millis() - start);
+      return int(calls.size()) == succeeds_on && data->allocate(12);
+    };
+    tick = [&] {
+      clock_ms += 100;
+      if (millis() - start > 120000) throw Stop{};
+    };
+    run([&] { g.media_worker(); });
+    assert(g.pending_media_ready_ && bool(g.pending_binary_) == (succeeds_on <= 4));
+    if (succeeds_on == 2) assert((calls == std::vector<uint32_t>{0, 2000}));
+    else assert((calls == std::vector<uint32_t>{0, 2000, 7000, 22000}));
+  }
+  {
+    GymNative g;
+    g.wanted_media_ = "/packed/still/one";
+    g.io = [&](const std::string &route, MediaBuffer *data) {
+      if (route == "/packed/still/one") return false;
+      return data->allocate(12);
+    };
+    int turns = 0;
+    tick = [&] {
+      clock_ms += 5000;
+      if (++turns == 1) g.media_paused_ = true;
+      else if (turns == 2) {
+        assert(g.media_downloads_ == 1 && !g.pending_media_ready_);
+        ++g.media_generation_;
+        g.wanted_media_ = "/packed/still/two";
+        g.media_paused_ = false;
+      } else throw Stop{};
+    };
+    run([&] { g.media_worker(); });
+    assert(g.media_downloads_ == 2 && g.pending_media_route_ == "/packed/still/two");
+  }
   // Foreground first; tap DURING speculative fetch adopts that single transfer.
   {
     GymNative g; g.wanted_media_ = "still"; g.wanted_prefetch_ = "anim";

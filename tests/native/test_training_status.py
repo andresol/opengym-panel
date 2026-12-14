@@ -12,6 +12,40 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / 'firmware/custom_components/gym_native'
 
 class TrainingStatusTests(unittest.TestCase):
+    def test_admin_buffer_handoff(self):
+        # ESPHome's temporary buffer supports data/size, not std::string::swap.
+        cpp = (COMPONENT / 'display_ui.cpp').read_text()
+        fragment = cpp.split('void GymNative::update_admin_snapshot() {', 1)[1].split('\n}', 1)[0]
+        publish = fragment[fragment.index('  if (body.size() > 4096)'):]
+        test = r'''
+#include <cassert>
+#include <string>
+#include <string_view>
+struct Status {
+  std::string admin_snapshot_;
+  bool locked = false;
+  void lock_request() { assert(!locked); locked = true; }
+  void unlock_request() { assert(locked); locked = false; }
+  void publish(const std::string_view body) {
+''' + publish + r'''
+  }
+};
+int main() {
+  Status s;
+  s.publish(std::string(4096, 'x'));
+  assert(!s.locked && s.admin_snapshot_ == std::string(4096, 'x'));
+  s.publish(std::string(4097, 'y'));
+  assert(!s.locked && s.admin_snapshot_ == std::string(4096, 'x'));
+  s.publish("{}");
+  assert(!s.locked && s.admin_snapshot_ == "{}");
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / 'handoff'
+            subprocess.run(['g++', '-std=c++17', '-Wall', '-Werror', '-x', 'c++', '-', '-o', str(exe)],
+                           input=test, text=True, check=True)
+            subprocess.run([str(exe)], check=True, timeout=5)
+
     def test_actual_row_and_timer_rendering(self):
         cpp = (COMPONENT/'gym_native.cpp').read_text()
         rows = cpp.split('  const auto columns =', 1)[1].split('  lv_obj_update_layout(rows_);', 1)[0]
@@ -81,6 +115,8 @@ void render(Exercise *e,const std::string &session_id_,Obj *rows_) {
 uint32_t now_=1000;
 uint32_t millis() {return now_;}
 struct Screen {
+ bool display_asleep_=false, shown_running_=false;
+ uint32_t shown_rest_=UINT32_MAX, timer_passes_=0;
  esphome::gym_panel::Timer timer_; Obj *timer_label_=make(nullptr,0,0,204,54),*timer_text_=make(nullptr,0,0,300,64);
  void render_timer() {
 TIMER_BODY
@@ -134,6 +170,8 @@ int main() {
  // Production timer view: running, stopped, reset, zero and expiry transitions.
  Screen s;s.timer_.reset(180);s.render_timer();
  assert(s.timer_label_->text=="03:00" && s.timer_label_->color==TEXT);
+ for (int n = 0; n < 300; ++n) s.render_timer();
+ assert(s.timer_passes_ == 1);
  s.timer_.toggle(now_,180);now_+=1000;s.render_timer();
  assert(s.timer_label_->text=="02:59" && s.timer_label_->color==ACCENT);
  assert(s.timer_text_->text=="Stopp pause");

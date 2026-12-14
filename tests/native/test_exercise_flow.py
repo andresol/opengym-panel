@@ -80,7 +80,11 @@ class GymNative {
   float session_volume_=123.45f;
   std::string volume_unit_="kg";
   uint32_t elapsed_received_=0;
-  int image_display_width_=512;
+  int image_display_width_=512, layout_width_=-1;
+  bool layout_active_=false, last_fresh_=false, session_dirty_=true, display_asleep_=false;
+  uint32_t shown_elapsed_=UINT32_MAX, layout_passes_=0, elapsed_passes_=0;
+  void render_elapsed(bool);
+  void refresh_clocks(uint32_t);
   std::string session_id_="session", session_phase_="active", submitted;
   std::vector<Exercise> exercises_{Exercise{}, Exercise{}, Exercise{}};
   std::vector<int> routine_choices_;
@@ -125,6 +129,26 @@ class GymNative {
 '''
         checks = r'''
 int main() {
+  {
+    GymNative ui;
+    ui.render_session();
+    for (unsigned i = 0; i < 300; ++i) ui.refresh_clocks(i * 200);
+    assert(ui.layout_passes_ == 1);
+    ui.image_display_width_ = 480;
+    ui.render_session();
+    assert(ui.layout_passes_ == 2);
+    ui.display_asleep_ = true;
+    ui.timer_.reset(5);
+    ui.timer_.toggle(0, 5);
+    ui.session_id_.clear();
+    ui.render_session();
+    ui.refresh_clocks(6000);
+    assert(!ui.timer_.running && !ui.timer_.seconds && ui.layout_passes_ == 2);
+    ui.display_asleep_ = false;
+    ui.render_session();
+    assert(ui.layout_passes_ == 3);
+  }
+
   // Last set acknowledged: show next exercise, start OLD exercise rest, no save.
   {
     GymNative g; g.exercises_[1].rest=30; g.arm();
