@@ -200,7 +200,9 @@ assert rectangles['position_label_'] == (316, 160, 592, 24)
 assert rectangles['exercise_label_'] == (316, 196, 592, 72)
 assert rectangles['note_scroller_'] == (316, 644, 592, 40)
 assert rectangles['note_label_'][:3] == (316, 644, 592)
-assert rectangles['routine_label_'] == (24, 108, 664, 48)
+assert rectangles['routine_label_'] == (24, 108, 462, 48)
+assert rectangles['trend_button_'] == (504, 96, 192, 60)
+assert 504 + 192 < rectangles['muscle_button_'][0]
 for name in ['position_label_', 'exercise_label_', 'note_scroller_']:
     x, _, w, _ = rectangles[name]
     assert x - stage_x == stage_x + stage_width - (x + w) == 24

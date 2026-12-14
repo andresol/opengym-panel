@@ -440,3 +440,49 @@ test('a dated workout list requires a profile- and date-bound selection', () => 
   assert.deepEqual(stale.routineChoices, []);
   assert.throws(() => beginSession(state, 1, NOW, { binding, routine: key }), /not_rest_day/);
 });
+
+test('selected exercise: eight dated loads, confirmed work only, separate profiles', async () => {
+  const { loadTrend } = await import('../sessions/model.mjs');
+  const raw = fixture();
+  const work = w => ({ w, done: true, r: 8 });
+  const entry = w => ({ id: '0043', sets: [
+    work(w), { ...work(500), warmup: true, phase: 'warmup' }, { ...work(550), done: false },
+  ] });
+  raw.workouts = Array.from({ length: 10 }, (_, i) => ({
+    d: '2026-10-' + String(i + 1).padStart(2, '0'),
+    entries: [entry(20 + i), { id: '0861', sets: [work(400)] }],
+  })).reverse();
+  const before = structuredClone(raw);
+  const trend = loadTrend(raw, entry(30), true);
+  assert.equal(trend.points.length, 8);
+  assert.deepEqual(trend.points[0], ['2026-10-03', 22]);
+  assert.deepEqual(trend.points.at(-1), ['2026-10-10', 29]);
+  assert.equal(trend.best, 29);
+  assert.equal(trend.record, 30);
+  assert.equal(loadTrend(raw, entry(29), true).record, 0);
+  assert.equal(loadTrend(fixture(), entry(30), true).record, 0);
+  assert.equal(panelView(raw, binding, {}, 1, NOW).entries[0].trend.best, 29);
+  assert.equal(panelView(fixture(), { ...binding, slug: 'beta' }, {}, 1, NOW).entries[0].trend.best, 0);
+  const session = beginSession(raw, 1, NOW);
+  assert.equal(panelView(raw, binding, { session }, 1, NOW).entries[0].trend.best, 29);
+  assert.deepEqual(raw, before);
+  const assist = w => ({ id: '0009', sets: [work(w)] });
+  const history = { workouts: [{ d: '2026-09-01', entries: [assist(20), assist(15), assist(0)] }] };
+  assert.equal(loadTrend(history, assist(10), true).best, 15);
+  assert.equal(loadTrend(history, assist(10), true).record, 10);
+  assert.equal(loadTrend(history, assist(25), true).record, 0);
+  assert.equal(loadTrend({ workouts: [] }, entry(0)).best, 0);
+});
+
+test('active draft uses the same mass unit on screen and in the progress graph', () => {
+  const raw = fixture();
+  raw.workouts = [{ d: '2026-10-01', entries: [
+    { id: '0043', sets: [{ w: 20, r: 8, done: true }] },
+  ] }];
+  const session = beginSession(raw, 1, NOW);
+  session.unit = 'lb';
+  const view = panelView(raw, binding, { session }, 1, NOW);
+  assert.equal(view.entries[0].unit, 'lb');
+  assert.ok(Math.abs(view.entries[0].trend.best - 44.09) < 0.6);
+  assert.equal(raw.workouts[0].entries[0].sets[0].w, 20);
+});

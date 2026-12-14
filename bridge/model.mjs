@@ -55,6 +55,7 @@ export function snapshot(raw, day=null, now=new Date(), options={}) {
         note:clean(cfg.note||state.exNotes?.[e.id],250),restSeconds,
         sets:rows.slice(0,24).map(s=>({warmup:isWarmupRow(s),weight:openWeight?null:num(s.w),reps:num(s.r),seconds:num(s.sec),minutes:num(s.min),speed:num(s.speed)}))};
       if(options.enhanced){
+        if (options.trendFor) entry.trend = options.trendFor(e);
         const custom=state.customEx.some(x=>x.id===e.id);
         if(!custom&&LANGUAGE==='nb'&&options.names?.[e.id])entry.name=clean(options.names[e.id]);
         // Media can only come from the pinned public catalogue, never a state-supplied URL.

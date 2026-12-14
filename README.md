@@ -7,9 +7,14 @@ picking up your phone.
 Built for the Guition JC8012P4A1 v3, with an ESP32-P4 and a 1280×800 display.
 This is an independent companion project.
 
-**Status:** Source candidate (`1.1.36-community.1`). The training workflow
+**Status:** Source candidate (`1.2.0-community.1`). The training workflow
 is in use on one panel; the installer and community firmware still need testing
 on other setups.
+
+Open **Progress** on an exercise to see its best working loads across up
+to eight previous sessions. A personal best is highlighted when a completed
+working set beats the profile's earlier record. For assisted exercises less
+assistance is better. Update the session service and firmware together.
 
 ## Screenshots
 

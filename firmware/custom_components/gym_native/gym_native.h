@@ -48,6 +48,10 @@ struct Exercise {
   struct Set { Result value, left, right; bool per_side = false, warmup = false; };
   std::vector<Set> sets;
   std::string mode, unit;
+  struct Point { std::string date; float load; };
+  std::vector<Point> trend;
+  float best = 0, record = 0;
+  bool assisted = false;
   float weight_step = 0, weight_max = 0;
   std::vector<float> weight_options;
   std::array<float, 18> muscles{};
@@ -135,6 +139,8 @@ class GymNative : public Component, public AsyncWebHandler {
   uint32_t longest_loop_gap_ms_ = 0, previous_loop_ms_ = 0;
   void render_muscles();
   void show_muscles();
+  void show_trend();
+  lv_obj_t *trend_button_ = nullptr;
   void apply_set_feedback();
   void session_action();
   void next_set();

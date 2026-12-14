@@ -198,6 +198,43 @@ void GymNative::close_modal() {
   for (auto &buttons : step_buttons_) buttons.fill(nullptr);
 }
 
+void GymNative::show_trend() {
+  if (!valid_ || command_busy_ || modal_ || exercises_.empty() ||
+      selected_ < 0 || static_cast<size_t>(selected_) >= exercises_.size()) return;
+  const auto &e = exercises_[selected_];
+  modal_kind_ = 6;
+  binding_count_ = 128;
+  modal_ = box(root_, 0, 0, 1280, 800, BG);
+  button(modal_, ui_.tr("Tilbake", "Back"), 24, 24, 180, 64, 13);
+  auto *name = label(modal_, e.name.c_str(), 240, 32, 995, 52, heading_);
+  lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+  const auto weight = [&](float value) { return ui_.decimal(weight_caption(value, e.unit)); };
+  if (e.trend.empty()) {
+    label(modal_, ui_.tr("Ingen vektdata fra tidligere økter", "No previous load data"),
+          150, 310, 1000, 70, heading_, MUTED);
+    return;
+  }
+  std::string summary = ui_.tr("Forrige: ", "Previous: ") + weight(e.trend.back().load);
+  summary += ui_.tr("    Rekord: ", "    Best: ") + weight(e.best);
+  if (e.record > 0) summary += ui_.tr("    Ny rekord: ", "    New record: ") + weight(e.record);
+  label(modal_, summary.c_str(), 70, 114, 1150, 50, heading_, ACCENT);
+  label(modal_, e.assisted ? ui_.tr("Motvekt · Mindre hjelp er bedre", "Assisted · Less help is better")
+                           : ui_.tr("Beste arbeidssett per økt", "Best working set per workout"),
+        70, 173, 1140, 36, normal_, MUTED);
+  float peak = 0;
+  for (const auto &p : e.trend) peak = std::max(peak, p.load);
+  for (size_t i = 0; i < e.trend.size(); ++i) {
+    const auto &p = e.trend[i];
+    const int y = 225 + int(i) * 66;
+    const int width = std::max(4, int(720.0f * (p.load / peak)));
+    const bool latest = i + 1 == e.trend.size();
+    label(modal_, p.date.c_str(), 70, y, 170, 45, normal_, MUTED);
+    auto *bar = box(modal_, 260, y + 4, width, 22, latest ? ACCENT : 0x779091);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+    label(modal_, weight(p.load).c_str(), 1005, y, 240, 45, normal_, latest ? ACCENT : TEXT);
+  }
+}
+
 void GymNative::show_finish() {
   if (command_busy_ || session_id_.empty()) return;
   close_modal(); modal_kind_ = 2; binding_count_ = 128;

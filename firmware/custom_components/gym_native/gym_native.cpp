@@ -307,6 +307,7 @@ void GymNative::click(lv_event_t *event) {
     case 29: self->choose_weight(binding->value); break;
     case 30: self->weight_key(binding->value); break;
     case 31: self->use_weight(); break;
+    case 32: self->show_trend(); break;
   }
 }
 
@@ -343,7 +344,10 @@ void GymNative::begin(const lv_font_t *small, const lv_font_t *normal,
   label(people_list_, ui_.tr("Henter personer …", "Loading profiles …"), 0, 0, 1000, 50, heading_, MUTED);
 
   workout_ = box(root_, 0, 96, 1280, 680, BG);
-  routine_label_ = label(workout_, "", 24, 12, 664, 48, normal_);
+  routine_label_ = label(workout_, "", 24, 12, 462, 48, normal_);
+  lv_label_set_long_mode(routine_label_, LV_LABEL_LONG_DOT);
+  trend_button_ = button(workout_, ui_.tr("Progresjon", "Progress"), 504, 0, 192, 60, 32);
+  hidden(trend_button_, true);
   muscle_button_ = button(workout_, "", 712, 0, 112, 64, 26);
   muscle_image_ = lv_image_create(muscle_button_);
   lv_obj_remove_flag(muscle_image_, LV_OBJ_FLAG_CLICKABLE);
@@ -544,6 +548,22 @@ bool GymNative::accept_plan(const std::string &body) {
       e.rest = static_cast<uint32_t>(rest);
       unsigned warmup = 0, work = 0;
       e.mode = text(row["mode"], 12); e.unit = text(row["unit"], 4);
+      if (row["trend"].is<JsonObject>()) {
+        JsonObject trend = row["trend"].as<JsonObject>();
+        const JsonArray points = trend["points"].as<JsonArray>();
+        if (points.size() > 8) return false;
+        e.best = trend["best"].as<float>();
+        e.record = trend["record"].as<float>();
+        e.assisted = trend["assisted"].as<bool>();
+        if (!std::isfinite(e.best) || !std::isfinite(e.record) || e.best < 0 || e.record < 0)
+          return false;
+        for (JsonArray pair : points) {
+          const auto date = text(pair[0], 10);
+          const float load = pair[1].as<float>();
+          if (date.size() != 10 || !std::isfinite(load) || load <= 0) return false;
+          e.trend.push_back({date, load});
+        }
+      }
       e.weight_step = row["weightStep"].as<float>(); e.weight_max = row["weightMax"].as<float>();
       if (!std::isfinite(e.weight_step) || !std::isfinite(e.weight_max) ||
           e.weight_step < 0 || e.weight_max < 0 || e.weight_max > 2000) return false;
@@ -624,6 +644,7 @@ bool GymNative::accept_plan(const std::string &body) {
   routine_choices_ = std::move(choices); selected_routine_ = std::move(selection);
   if (session_active_.load()) { lock_request(); wanted_routine_.clear(); unlock_request(); }
   if (changed) {
+    if (modal_kind_ == 6) close_modal();
     exercises_ = std::move(next);
     if (!same_session) {
       selected_ = 0; playing_ = false; close_modal(); set_feedback_.cancel();
@@ -901,6 +922,13 @@ void GymNative::update_exercise_overflow() {
 
 void GymNative::render_exercise() {
   const Exercise *e = valid_ && !exercises_.empty() ? &exercises_[selected_] : nullptr;
+  hidden(trend_button_, !e);
+  if (e) {
+    const bool record = e->record > 0;
+    auto *caption = lv_obj_get_child(trend_button_, 0);
+    set_text(caption, record ? ui_.tr("Ny rekord!", "New record!") : ui_.tr("Progresjon", "Progress"));
+    lv_obj_set_style_text_color(caption, lv_color_hex(record ? ACCENT : TEXT), 0);
+  }
   set_text(position_label_, e ? ui_.tr("ØVELSE ", "EXERCISE ") + std::to_string(selected_ + 1) + ui_.tr(" AV ", " OF ") + std::to_string(exercises_.size()) : "");
   set_text(exercise_label_, e ? e->name : valid_ ? ui_.tr("Tid til å hente seg inn", "Time to recover") : ui_.tr("Ingen ferske treningsdata", "No current workout data"));
   set_text(set_count_, e ? std::to_string(e->work_sets) : "—");

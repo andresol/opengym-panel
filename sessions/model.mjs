@@ -6,7 +6,7 @@ import {
   bestWeightFor, bestWeightForEntry, effectiveRoutines, isBw, modeOf,
   setsDoneActive, setUnitsTotal, workoutVolume,
 } from '../vendor/opengym/frontend/src/lib/history.js';
-import { CATALOGUE, EXIDX, beatsWeight, betterWeight, canonicalExId, exOr, registerCustom } from '../vendor/opengym/frontend/src/lib/exercises.js';
+import { CATALOGUE, EXIDX, beatsWeight, betterWeight, isAssisted, canonicalExId, exOr, registerCustom } from '../vendor/opengym/frontend/src/lib/exercises.js';
 import { hasCompletedWork, isSideSet, isWarmupRow, syncSideAggregate } from '../vendor/opengym/frontend/src/lib/workout-model.js';
 import { inUnitOf } from '../vendor/opengym/frontend/src/lib/sync-merge.js';
 import { exerciseMuscleSnapshot } from '../vendor/opengym/frontend/src/lib/muscles.js';
@@ -19,7 +19,9 @@ import { activeGym } from '../vendor/opengym/frontend/src/lib/gym-inventory.js';
 import { names } from '../preview/names.mjs';
 import { LANGUAGE, text } from '../bridge/language.mjs';
 
-export const VERSION = '1.2.2';
+import { dbLoadOf, historyAs } from '../vendor/opengym/frontend/src/lib/dumbbells.js';
+
+export const VERSION = '1.3.0';
 export const OPENGYM_VERSION = '1.4.4';
 const clone = value => structuredClone(value);
 
@@ -244,7 +246,36 @@ function publicRow(row, openWeight) {
   return result;
 }
 
-function projectActive(session, binding) {
+// Project only eight date/load pairs. Keep profile data local to this synchronous call.
+export function loadTrend(state, entry, current = false) {
+  const id = entry.id;
+  const assisted = isAssisted(id);
+  const historic = historyAs(state, id, dbLoadOf(entry.target || entry));
+  const points = [];
+  for (const workout of historic.workouts) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(workout.d)) continue;
+    let best = 0;
+    for (const item of workout.entries || []) {
+      if (item.id !== id || !Array.isArray(item.sets)) continue;
+      // Exclude legacy manual topW, unconfirmed rows and warm-ups.
+      const sets = item.sets.filter(s => hasCompletedWork(s) && !isWarmupRow(s));
+      if (!sets.length) continue;
+      const value = bestWeightForEntry({ ...item, topW: 0, sets });
+      if (Number.isFinite(value) && beatsWeight(id, value, best)) best = value;
+    }
+    if (best > 0) points.push([workout.d, best]);
+  }
+  points.sort((a, b) => a[0].localeCompare(b[0]));
+  let best = 0;
+  for (const [, load] of points) {
+    if (beatsWeight(id, load, best)) best = load;
+  }
+  const live = current ? bestWeightForEntry({ ...entry, topW: 0 }) : 0;
+  return { best, assisted, points: points.slice(-8),
+    record: best > 0 && beatsWeight(id, live, best) ? live : 0 };
+}
+
+function projectActive(session, binding, state) {
   registerCustom(session.customEx || []);
   return session.active.entries.map(entry => {
     const cfg = entry.target || {};
@@ -271,6 +302,7 @@ function projectActive(session, binding) {
         : bodyweight ? text('Kroppsvekt', 'Bodyweight') : text('Uten ekstra vekt', 'No added weight'),
       detail, restSeconds, note: clean(entry.note || cfg.note || session.planNotes?.[entry.id], 1000),
       mode, unit: session.unit, bodyweight, perSide: !!cfg.side,
+      trend: loadTrend(state, entry, true),
       ...cableControls(session, entry.id), muscles: MUSCLES.map(m => Math.min(1, musclesOf(known)[m] || 0)),
       image: mediaAsset('img', source), animation: mediaAsset('gif', source),
       sets: entry.sets.map(row => publicRow(row, openWeight)),
@@ -283,6 +315,7 @@ export function panelView(raw, binding, record, day, now = Date.now(), routine =
   const session = record?.session || null;
   const options = {
     profile: binding.name, enhanced: true, mediaAliases: binding.mediaAliases, names,
+    trendFor: entry => loadTrend(state, entry),
   };
   const date = selectedDate(day, new Date(now)).date;
   const dated = session ? null : dateChoices(state, date);
@@ -320,7 +353,7 @@ export function panelView(raw, binding, record, day, now = Date.now(), routine =
     data.date = session.active.d;
     data.title = clean(session.active.name, 640);
     data.state = 'active';
-    data.entries = projectActive(session, binding);
+    data.entries = projectActive(session, binding, inUnitOf(state, { unit: session.unit }));
   }
   // Exclude polling time from the semantic revision, not session edits or pairing state.
   const { fetchedAt, serverNow, revision, ...semantic } = data;
