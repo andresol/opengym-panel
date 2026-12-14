@@ -1,8 +1,11 @@
+# Changelog
+
 ## 1.1.35-community.1 — ESPHome 2026.11.2
 
-Rebuild the native V3 firmware with ESPHome 2026.11.2. Keep the existing ESP-IDF 5.5.5 hardware configuration and training behaviour.
-
-# Changelog
+- Rebuild native V3 with ESPHome 2026.11.2 and the existing ESP-IDF 5.5.5
+  configuration. Training behaviour is unchanged.
+- Document which newer OpenGym server/app features the panel's pinned
+  calculation engine does not yet support.
 
 ## 1.1.34-community.1 — Consistent exercise animation size
 

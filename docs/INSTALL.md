@@ -2,8 +2,10 @@
 
 ## 1. Prerequisites and profile binding
 
-Use the exact [supported hardware](HARDWARE.md), a functioning OpenGym 1.4.4
-installation and a Linux Docker host on the same trusted LAN as the panel.
+Use the exact [supported hardware](HARDWARE.md), a functioning self-hosted
+OpenGym installation and a Linux Docker host on the same trusted LAN as the
+panel. Check the [server and training feature compatibility notes](UPSTREAM.md#server-compatibility)
+first; the panel's calculation engine is pinned to OpenGym 1.4.4.
 Back up your OpenGym data and preserve the panel's original USB recovery image.
 
 Copy `config/profiles.example.json` to a **private path outside this repository**.

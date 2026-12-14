@@ -43,15 +43,16 @@ placeholder; see [media setup and rights](docs/MEDIA.md) for your own images.
 | Component | Supported version |
 | --- | --- |
 | Display | Guition JC8012P4A1 **v3**, ESP32-P4, 1280×800 |
-| OpenGym | Self-hosted **1.4.4** |
+| OpenGym | Self-hosted; the panel's calculation engine is pinned to **1.4.4** |
 | Companion host | Linux with Docker Engine and Compose |
 | Firmware | ESPHome **2026.11.2**, ESP-IDF **5.5.5** |
 | Interface languages | English (`en`, default) and Norwegian Bokmål (`nb`) |
 
 The panel and companion host need to be on a trusted local network or VPN.
-Other boards and OpenGym versions haven't been verified. See the
-[hardware guide](docs/HARDWARE.md) before buying a display; similarly named v2
-boards are different hardware.
+Check [OpenGym compatibility](docs/UPSTREAM.md#server-compatibility) before
+upgrading your server or using a newer training feature. See the [hardware
+guide](docs/HARDWARE.md) before buying a display; similarly named v2 boards are
+different hardware.
 
 ## Installation
 
