@@ -397,3 +397,46 @@ test('revoked auth preserves explicit saving draft and pairing resumes without e
     assert.equal(h.api.writes.length, 1); assert.equal(h.service.record('alpha').lastResult.state, 'saved');
   } finally { fs.rmSync(h.directory, { recursive: true, force: true }); }
 });
+
+test('a dated workout list requires a profile- and date-bound selection', () => {
+  const state = fixture('First');
+  state.routines.push({ id: 'r2', name: 'Second', ex: [{ id: '1202', sets: 2, reps: 8, weight: 11 }] });
+  const date = panelView(state, binding, null, 1, NOW).date;
+  state.dayPlan[date] = 'r1';
+  state.dayPlanIds = { [date]: ['r1', 'r2'] };
+  const before = structuredClone(state);
+
+  const view = panelView(state, binding, null, 1, NOW);
+  assert.deepEqual(view.routineChoices.map(choice => choice.name), ['First', 'Second']);
+  assert.deepEqual(view.entries, []);
+  assert.equal(view.week[1], true);
+  assert.throws(() => beginSession(state, 1, NOW, { binding }), /routine_unavailable/);
+  const key = view.routineChoices[1].key;
+
+  const preview = panelView(state, binding, null, 1, NOW, key);
+  assert.equal(preview.title, 'Second');
+  assert.equal(preview.routineSelection, key);
+  assert.deepEqual(preview.routineChoices, view.routineChoices);
+  assert.equal(preview.entries.length, 1);
+  assert.throws(() => beginSession(state, 0, NOW, { binding, routine: key }), /routine_unavailable/);
+  assert.throws(() => beginSession(state, 1, NOW, {
+    binding: { ...binding, uid: 'profilebeta' }, routine: key,
+  }), /routine_unavailable/);
+
+  const started = beginSession(state, 1, NOW, { binding, routine: key });
+  assert.deepEqual(started.active.routineIds, ['r2']);
+  assert.equal(started.active.entries[0].id, '1202');
+  const edited = editRow(started, { exercise: 0, row: 0, done: true, weight: 11, reps: 8 });
+  const saved = completedState(state, edited, NOW + 1000).state;
+  assert.equal(saved.workouts.length, 1);
+  assert.equal(saved.workouts[0].entries[0].id, '1202');
+  assert.deepEqual(saved.dayPlan, before.dayPlan);
+  assert.deepEqual(saved.dayPlanIds, before.dayPlanIds);
+  assert.deepEqual(state, before);
+
+  state.dayPlan[date] = 'r2';
+  const stale = panelView(state, binding, null, 1, NOW);
+  assert.equal(stale.title, 'Second');
+  assert.deepEqual(stale.routineChoices, []);
+  assert.throws(() => beginSession(state, 1, NOW, { binding, routine: key }), /not_rest_day/);
+});

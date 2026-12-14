@@ -16,11 +16,10 @@ training algorithm. Update this pin deliberately and rerun parity tests.
 ## Server compatibility
 
 OpenGym's server version and the calculation code bundled with the panel are
-separate. An OpenGym server update does not update the panel's prescriptions.
-When using the [OpenGym 1.4.7](https://github.com/DuarteSantos8/openGym/releases/tag/v1.4.7)
-app, open plans with multiple routines on a specific date in OpenGym itself:
-the panel reads the first routine in the older format, not the additional
-date-specific choices. Existing multi-routine weekdays are a separate feature.
+separate. Session companion 1.2.2 shows a workout picker when a specific date
+has several routines in [OpenGym 1.4.7](https://github.com/DuarteSantos8/openGym/releases/tag/v1.4.7).
+Pick one to preview and start it separately. Earlier companion versions show
+only the first dated routine. Multi-routine weekdays still behave as before.
 
 Use OpenGym itself for 5/3/1, training-max phases, percentage-based back-off
 sets, and other new prescription rules until the panel's engine is updated

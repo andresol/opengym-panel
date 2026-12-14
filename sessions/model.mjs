@@ -14,11 +14,12 @@ import { clean, localDate, num, selectedDate, snapshot } from '../bridge/model.m
 import { equipmentState, equipmentEntries, cableControls } from '../bridge/equipment.mjs';
 import { musclesOf, MUSCLES } from '../vendor/opengym/frontend/src/lib/muscles.js';
 import { mediaAsset } from '../bridge/catalogue-media.mjs';
+import { pinState } from '../vendor/opengym/frontend/src/lib/queue.js';
 import { activeGym } from '../vendor/opengym/frontend/src/lib/gym-inventory.js';
 import { names } from '../preview/names.mjs';
 import { LANGUAGE, text } from '../bridge/language.mjs';
 
-export const VERSION = '1.2.1';
+export const VERSION = '1.2.2';
 export const OPENGYM_VERSION = '1.4.4';
 const clone = value => structuredClone(value);
 
@@ -38,32 +39,59 @@ export function stateOf(raw) {
     exWeights: raw.exWeights || {}, bodyweight: raw.bodyweight || [], unit: raw.unit === 'lb' ? 'lb' : 'kg' };
 }
 
-const routineKey = (binding, routine) => crypto.createHash('sha256')
-  .update(JSON.stringify(['panel-routine-v1', binding.uid, routine.id])).digest('hex').slice(0, 24);
+const routineKey = (binding, routine, date) => crypto.createHash('sha256')
+  .update(JSON.stringify(date
+    ? ['panel-date-routine-v1', binding.uid, date, routine.id]
+    : ['panel-routine-v1', binding.uid, routine.id]))
+  .digest('hex').slice(0, 24);
 
-function choicesFor(state, binding) {
-  return state.routines.filter(r => typeof r.id === 'string' && Array.isArray(r.ex) && r.ex.length > 0 && r.ex.length <= 40)
-    .slice(0, 32).map(r => ({ key: routineKey(binding, r), name: clean(r.name || r.n || text('Treningsøkt', 'Workout'), 160) }));
+const selectable = routine => typeof routine?.id === 'string' &&
+  Array.isArray(routine.ex) && routine.ex.length > 0 && routine.ex.length <= 40;
+
+function choicesFor(routines, binding, date) {
+  return routines.filter(selectable).slice(0, 32).map(routine => ({
+    key: routineKey(binding, routine, date),
+    name: clean(routine.name || routine.n || text('Treningsøkt', 'Workout'), 160),
+  }));
 }
 
-/** Preview an existing own routine without writing week/dayPlan or a workout. */
-function selectedPlan(state, binding, day, now, routine) {
-  if (routine == null) return state;
-  if (typeof routine !== 'string' || !/^[a-f0-9]{24}$/.test(routine) || !binding?.uid) throw new PanelError('invalid_routine');
-  const { date } = selectedDate(day, new Date(now));
-  if (effectiveRoutines(state, date).some(r => r.ex?.length)) throw new PanelError('not_rest_day');
-  const allowed = choicesFor(state, binding).some(choice => choice.key === routine);
-  const chosen = allowed && state.routines.find(r => routineKey(binding, r) === routine);
+/** A 1.4.7 list is valid only while its first ID matches the legacy dated pick. */
+function dateChoices(state, date) {
+  const first = state.dayPlan[date];
+  const list = state.dayPlanIds?.[date];
+  if (typeof first !== 'string' || !first || first === 'rest' ||
+      !Array.isArray(list) || list[0] !== first) return null;
+  const ids = [...new Set(list.filter(id => typeof id === 'string' && id && id !== 'rest'))];
+  if (ids.length < 2) return null;
+  return ids.map(id => state.routines.find(routine => routine.id === id))
+    .filter(routine => selectable(routine) && pinState(state, routine.id) !== 'done')
+    .slice(0, 32);
+}
+
+function resolveChoice(state, binding, date, key, dated) {
+  if (typeof key !== 'string' || !/^[a-f0-9]{24}$/.test(key) || !binding?.uid) {
+    throw new PanelError('invalid_routine');
+  }
+  if (dated === null && effectiveRoutines(state, date).some(r => r.ex?.length)) {
+    throw new PanelError('not_rest_day');
+  }
+  const scope = dated === null ? undefined : date;
+  const chosen = (dated ?? state.routines).filter(selectable).slice(0, 32)
+    .find(routine => routineKey(binding, routine, scope) === key);
   if (!chosen) throw new PanelError('routine_unavailable', 409);
-  return { ...state, dayPlan: { ...state.dayPlan, [date]: chosen.id } };
+  return chosen;
 }
 
 export function beginSession(raw, day, now = Date.now(), selection = {}) {
-  const state = equipmentState(selectedPlan(stateOf(raw), selection.binding, day, now, selection.routine));
+  const state = equipmentState(stateOf(raw));
   registerCustom(state.customEx);
   const selected = selectedDate(day, new Date(now));
   state.active = { d: selected.date };
-  const planned = effectiveRoutines(state, selected.date);
+  const dated = dateChoices(state, selected.date);
+  if (dated !== null && selection.routine == null) throw new PanelError('routine_unavailable', 409);
+  const planned = selection.routine == null
+    ? effectiveRoutines(state, selected.date)
+    : [resolveChoice(state, selection.binding, selected.date, selection.routine, dated)];
   if (!planned.length) throw new PanelError('no_planned_workout');
   const built = buildCombinedEntries(state, planned.map(routine => routine.id));
   equipmentEntries(state, built.entries);
@@ -256,14 +284,25 @@ export function panelView(raw, binding, record, day, now = Date.now(), routine =
   const options = {
     profile: binding.name, enhanced: true, mediaAliases: binding.mediaAliases, names,
   };
-  let data = snapshot(state, session ? session.planDay : day, new Date(now), options);
+  const date = selectedDate(day, new Date(now)).date;
+  const dated = session ? null : dateChoices(state, date);
+  const base = dated === null ? state : { ...state, dayPlan: { ...state.dayPlan, [date]: 'rest' } };
+  let data = snapshot(base, session ? session.planDay : day, new Date(now), options);
   const resting = data.state === 'rest';
+  if (dated?.length) {
+    data.title = text('Velg økt', 'Choose workout');
+    data.week[data.day] = true;
+  }
   if (!session && routine != null) {
-    const preview = snapshot(selectedPlan(state, binding, day, now, routine), day, new Date(now), options);
-    // A one-off choice must not make the saved weekly schedule look changed.
+    const chosen = resolveChoice(state, binding, date, routine, dated);
+    // Only the preview is narrowed; saving starts from the untouched API state.
+    const preview = snapshot({
+      ...state, queue: null, dayPlan: { ...state.dayPlan, [date]: chosen.id },
+    }, day, new Date(now), options);
     data = { ...preview, week: data.week };
   }
-  data.routineChoices = !session && resting ? choicesFor(state, binding) : [];
+  data.routineChoices = session ? [] : dated !== null
+    ? choicesFor(dated, binding, date) : resting ? choicesFor(state.routines, binding) : [];
   data.routineSelection = !session ? routine : null;
   data.version = VERSION;
   data.opengymVersion = OPENGYM_VERSION;

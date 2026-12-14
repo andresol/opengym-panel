@@ -1,5 +1,11 @@
 # Changelog
 
+## Session companion 1.2.2 — choose a planned workout
+
+A date with several routines in OpenGym 1.4.7 shows a choice on the panel.
+Only the selected routine starts and saves; the date pick and other routines
+are retained. Existing panel firmware and the plan engine are unchanged.
+
 ## 1.1.35-community.1 — ESPHome 2026.11.2
 
 - Rebuild native V3 with ESPHome 2026.11.2 and the existing ESP-IDF 5.5.5
